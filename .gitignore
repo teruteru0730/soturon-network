@@ -1,0 +1,17 @@
+# dependencies
+**/node_modules/
+
+# build outputs
+**/dist/
+**/build/
+
+# env (絶対にGitHubに上げない)
+**/.env
+**/.env.*
+
+# logs
+**/*.log
+
+# OS
+.DS_Store
+Thumbs.db
