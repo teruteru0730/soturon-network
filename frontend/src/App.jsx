@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState,useMemo } from 'react';
+import { forceCollide } from 'd3-force';
 import ForceGraph2D  from 'react-force-graph-2d';
 import './App.css';
 
@@ -8,12 +9,13 @@ export default function App() {
   const [logs,setLogs] = useState([]);//fetchのdata格納先
   const [err,setErr] = useState("");//fetchエラー内容
   const [loading,setLoading] = useState(false);//ローディングの状態
-
+  
   //グラフのstate
   const [graph,setGraph] = useState(null);//グラフのデータ格納先
   const [graphErr,setGraphErr] = useState("");//エラー内容
   const [graphLoading,setGraphLoading] = useState(false);//読み込み中の可否
-
+  const fgRef = useRef();
+  
   //選択中のノード
   const [selectedNode,setSelectedNode] = useState(null);
   
@@ -21,8 +23,12 @@ export default function App() {
   const [stats,setStats] = useState(null);
   const [statsErr,setStatsErr] = useState("");
   const [statsLoading,setStatsLoading] = useState(false);
+  
+const topIpSet = useMemo(() => {
+  return new Set(stats?.top_talkers?.map((t) => t.ip) ?? []);
+}, [stats]);
 
-
+  
   const loadLogs  = async () => {
     setErr("");
     setLoading(true);
@@ -58,6 +64,31 @@ export default function App() {
     loadStats();
   },[]);
 
+  useEffect(() => {
+  if (!fgRef.current || !graph) return;
+
+  // 反発を強くして散らす（-が強いほど散る）
+  fgRef.current.d3Force("charge").strength(-250);
+
+  // リンク距離を伸ばして団子回避（countが多いほど少し短くして束ねてもOK）
+  fgRef.current.d3Force("link").distance((link) => {
+    const c = Number(link.count ?? 1);
+    if (c >= 50) return 60;
+    if (c >= 20) return 90;
+    return 120;
+  });
+
+  // 衝突回避（ノードの半径+余白）
+  fgRef.current.d3Force(
+    "collide",
+    forceCollide((node) => (topIpSet.has(node.ip_address) ? 18 : 10)).iterations(2)
+  );
+
+  // ちょっと安定させる（任意）
+  fgRef.current.d3ReheatSimulation();
+}, [graph, topIpSet]);
+
+
   const loadGragh = async () => {
     setGraphErr("");
     setGraphLoading(true);
@@ -73,7 +104,6 @@ export default function App() {
     }
   };
 
-  const topIpSet = new Set(stats?.top_talkers?.map((t) => t.ip) ?? []);
 
 
 
@@ -136,7 +166,8 @@ export default function App() {
 
 
 
-     <ForceGraph2D
+<ForceGraph2D
+ ref={fgRef}
   graphData={{
     nodes: graph.nodes.map((n) => ({
       id: n.id,
@@ -146,41 +177,45 @@ export default function App() {
     links: graph.edges.map((e) => ({
       source: e.source,
       target: e.target,
-      // もし回数(cnt)を持ってるならここに cnt: e.cnt とかも足せる
+      count: e.count,
     })),
   }}
-
   nodeLabel="label"
   nodeAutoColorBy="id"
   onNodeClick={(node) => setSelectedNode(node)}
 
-  // ✅ 上位5ノードを大きく
+  //上位ノードの半径。比の左が上位で右がその他
   nodeVal={(node) => (topIpSet.has(node.ip_address) ? 10 : 2)}
 
-  // ✅ 上位5に関係するリンクを太く
+  // ✅ 通信回数(count)で太さを変える + 上位5に絡むリンクはさらに強調
   linkWidth={(link) => {
-    const s = typeof link.source === "object" ? link.source : { id: link.source };
-    const t = typeof link.target === "object" ? link.target : { id: link.target };
+    const srcId = typeof link.source === "object" ? link.source.id : link.source;
+    const dstId = typeof link.target === "object" ? link.target.id : link.target;
 
-    // node.id から ip_address を引きたいので、graph.nodes を参照して探す
-    const srcIp = graph.nodes.find((n) => n.id === s.id)?.ip_address;
-    const dstIp = graph.nodes.find((n) => n.id === t.id)?.ip_address;
+    const c = Number(link.count ?? 1);
+//
+    let base = 1;
+    if (c >= 50) base = 6;
+    else if (c >= 20) base = 4;
+    else if (c >= 5) base = 2;
 
-    const hit = topIpSet.has(srcIp) || topIpSet.has(dstIp);
-    return hit ? 4 : 1;
+    const hit = topIpSet.has(srcId) || topIpSet.has(dstId);
+    return hit ? base + 2 : base;
   }}
 
-  // ✅ 上位5ノードだけIPを常時表示（全ノード常時は重い＆読みにくい）
+  // ✅ 上位5ノードだけIPを常時表示
   nodeCanvasObject={(node, ctx, globalScale) => {
     if (!topIpSet.has(node.ip_address)) return;
 
     const label = node.ip_address;
     const fontSize = 12 / globalScale;
+    //表示されるIPアドレスのサイズと位置
     ctx.font = `${fontSize}px Sans-Serif`;
-    ctx.fillText(label, node.x + 6, node.y + 6);
+    ctx.fillText(label, node.x + 10, node.y + 10    );
   }}
   nodeCanvasObjectMode={() => "after"}
 />
+
 
     </div>
     )}

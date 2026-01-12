@@ -1,19 +1,22 @@
 // uploadLogs.js
 const fs = require("fs");
+const fetch = require("node-fetch").default;
 
 const API = "http://localhost:3000";
 
 function parseLogFile(path) {
   const text = fs.readFileSync(path, "utf8");
-
   const lines = text.split("\n");
 
   const logs = lines
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
     .map((line) => {
-      const [source_ip, dest_ip, protocol, port] = line.split(/\s+/);
+      //  timestamp を追加
+      const [logged_at, source_ip, dest_ip, protocol, port] = line.split(/\s+/);
+
       return {
+        logged_at,
         source_ip,
         dest_ip,
         protocol,
@@ -25,7 +28,6 @@ function parseLogFile(path) {
 }
 
 async function main() {
-  // ① sample.log をパースして配列にする
   const logs = parseLogFile("sample.log");
   console.log("parsed logs:", logs);
 
@@ -34,7 +36,6 @@ async function main() {
     return;
   }
 
-  // ② bulk API にPOST
   try {
     const res = await fetch(`${API}/api/logs/bulk`, {
       method: "POST",
